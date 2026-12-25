@@ -36,6 +36,7 @@ interface StudioSidebarProps {
   onAddPersonalWord: (word: string) => void;
   onDeletePersonalWord: (word: string) => void;
   onResetDefaults: () => void;
+  onClose?: () => void;
 }
 
 interface ToggleRowProps {
