@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#1A73E8"/>
+  <rect x="86" y="138" width="340" height="236" rx="34" fill="#FFFFFF"/>
+  <rect x="116" y="170" width="44" height="44" rx="10" fill="#D3E3FD"/>
+  <rect x="174" y="170" width="44" height="44" rx="10" fill="#D3E3FD"/>
+  <rect x="232" y="170" width="44" height="44" rx="10" fill="#1A73E8"/>
+  <rect x="290" y="170" width="44" height="44" rx="10" fill="#D3E3FD"/>
+  <rect x="348" y="170" width="44" height="44" rx="10" fill="#D3E3FD"/>
+  <rect x="116" y="230" width="44" height="44" rx="10" fill="#D3E3FD"/>
+  <rect x="174" y="230" width="44" height="44" rx="10" fill="#D3E3FD"/>
+  <rect x="232" y="230" width="44" height="44" rx="10" fill="#D3E3FD"/>
+  <rect x="290" y="230" width="44" height="44" rx="10" fill="#D3E3FD"/>
+  <rect x="348" y="230" width="44" height="44" rx="10" fill="#D3E3FD"/>
+  <rect x="116" y="294" width="54" height="44" rx="10" fill="#A8C7FA"/>
+  <rect x="184" y="294" width="144" height="44" rx="10" fill="#1A73E8"/>
+  <rect x="342" y="294" width="50" height="44" rx="10" fill="#A8C7FA"/>
+</svg>

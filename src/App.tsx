@@ -23,6 +23,8 @@ import {
 import { ComposeArea } from './components/ComposeArea';
 import { KeyboardView } from './components/KeyboardView';
 import { StudioSidebar } from './components/StudioSidebar';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 const STORAGE_KEYS = {
   settings: 'gboard_web_settings_v2',
@@ -161,9 +163,13 @@ export default function App() {
     return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
   }, []);
 
-  // Sync dark mode class with selected keyboard theme
+  // Sync dark mode class and Android status bar color with selected keyboard theme
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme.isDark);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme.isDark ? '#0F1115' : '#0255CF');
+    }
   }, [theme.isDark]);
 
   // Persist to localStorage
@@ -646,8 +652,9 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Single primary action */}
-          <div className="flex shrink-0 items-center">
+          {/* Zone 3: Install + primary action */}
+          <div className="flex shrink-0 items-center gap-2">
+            <PWAInstallButton />
             <button
               type="button"
               onClick={handleCopyText}
@@ -833,6 +840,9 @@ export default function App() {
           </aside>
         </div>
       </main>
+
+      {/* Offline Status Banner */}
+      <OfflineIndicator />
 
       {/* Transient Feedback Toast */}
       {toast && (
