@@ -6,6 +6,7 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   ClipboardItem,
@@ -89,6 +90,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   onAddPersonalWord,
   onDeletePersonalWord,
   onResetDefaults,
+  onClose,
 }) => {
   const [newClip, setNewClip] = useState('');
   const [newShortcutKey, setNewShortcutKey] = useState('');
@@ -130,8 +132,8 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
       {/* Segmented Tab Strip */}
-      <div className="border-b border-slate-100 p-2 dark:border-slate-800/80">
-        <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80">
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-slate-100 p-2 dark:border-slate-800/80">
+        <div className="grid flex-1 grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80">
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -150,6 +152,16 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
             );
           })}
         </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close panel"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {/* Panel Content */}

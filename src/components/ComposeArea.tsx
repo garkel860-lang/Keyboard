@@ -74,9 +74,9 @@ export const ComposeArea: React.FC<ComposeAreaProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       {/* Mode Switch & Quiet Controls Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex shrink-0 items-center justify-between gap-2">
         <div
           className="inline-flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80"
           role="tablist"
@@ -153,10 +153,10 @@ export const ComposeArea: React.FC<ComposeAreaProps> = ({
       </div>
 
       {/* Main Live Input Surface */}
-      <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
         {mode === 'chat' && (
-          <div className="flex flex-col border-b border-slate-100 dark:border-slate-800/80">
-            <div className="flex items-center justify-between px-4 py-2.5">
+          <div className="flex min-h-0 flex-1 flex-col border-b border-slate-100 dark:border-slate-800/80">
+            <div className="flex shrink-0 items-center justify-between px-4 py-2">
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                 Message Preview
               </span>
@@ -170,7 +170,7 @@ export const ComposeArea: React.FC<ComposeAreaProps> = ({
                 </button>
               )}
             </div>
-            <div className="custom-scroll flex max-h-[190px] min-h-[140px] flex-col gap-2.5 overflow-y-auto px-4 pb-3">
+            <div className="custom-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-4 pb-3">
               {messages.length === 0 ? (
                 <div className="flex flex-1 items-center justify-center py-8 text-center text-xs text-slate-400 dark:text-slate-500">
                   Type or glide a message below, then press Enter to send.
@@ -210,7 +210,7 @@ export const ComposeArea: React.FC<ComposeAreaProps> = ({
         )}
 
         {mode === 'search' ? (
-          <div className="flex flex-col gap-4 p-4 sm:p-5">
+          <div className="flex flex-1 flex-col justify-center gap-4 p-4 sm:p-5">
             <div className="flex items-center gap-3 rounded-full border border-slate-200 bg-slate-50 px-4 py-3 transition-colors focus-within:border-slate-400 dark:border-slate-700 dark:bg-slate-800/70 dark:focus-within:border-slate-500">
               <Search className="h-4 w-4 shrink-0 text-slate-400" />
               <textarea
@@ -241,10 +241,14 @@ export const ComposeArea: React.FC<ComposeAreaProps> = ({
             </div>
           </div>
         ) : (
-          <div className="relative flex flex-col p-4 sm:p-5">
+          <div
+            className={`relative flex flex-col p-3.5 sm:p-4 ${
+              mode === 'notes' ? 'min-h-0 flex-1' : 'shrink-0'
+            }`}
+          >
             <textarea
               ref={textareaRef}
-              rows={mode === 'chat' ? 2 : 5}
+              rows={mode === 'chat' ? 2 : 3}
               value={text}
               onChange={(e) => onTextChange(e.target.value, e.target.selectionStart ?? e.target.value.length)}
               onClick={syncSelection}
@@ -256,7 +260,7 @@ export const ComposeArea: React.FC<ComposeAreaProps> = ({
                   : 'Start typing, glide across the keys, or hold a vowel for accents...'
               }
               className={`custom-scroll w-full resize-none bg-transparent text-base leading-relaxed text-slate-900 placeholder-slate-400 outline-none dark:text-slate-100 dark:placeholder-slate-500 ${
-                mode === 'notes' ? 'min-h-[150px] sm:min-h-[180px]' : 'min-h-[52px]'
+                mode === 'notes' ? 'min-h-0 flex-1' : 'min-h-[48px]'
               }`}
             />
 
@@ -279,7 +283,7 @@ export const ComposeArea: React.FC<ComposeAreaProps> = ({
         )}
 
         {/* Quiet unboxed metadata bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-2 text-xs text-slate-500 sm:px-5 dark:border-slate-800/80 dark:text-slate-400">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-slate-100 px-3.5 py-1.5 text-[11px] text-slate-500 sm:px-4 dark:border-slate-800/80 dark:text-slate-400">
           <div className="flex items-center gap-2 tabular-nums">
             <span>{wordCount} {wordCount === 1 ? 'word' : 'words'}</span>
             <span aria-hidden="true">·</span>
@@ -291,8 +295,8 @@ export const ComposeArea: React.FC<ComposeAreaProps> = ({
               </>
             )}
           </div>
-          <span className="hidden text-slate-400 sm:inline dark:text-slate-500">
-            Drag spacebar to move cursor · Hold vowels for accents
+          <span className="hidden truncate text-slate-400 sm:inline dark:text-slate-500">
+            Hold vowels for accents · Drag spacebar to scrub cursor
           </span>
         </div>
       </div>

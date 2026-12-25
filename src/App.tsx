@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, SlidersHorizontal } from 'lucide-react';
 import {
   ChatMessage,
   ComposeMode,
@@ -143,9 +143,9 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [wpm, setWpm] = useState(0);
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const sidebarSectionRef = useRef<HTMLDivElement | null>(null);
   const lastSpaceTimeRef = useRef<number>(0);
   const toastTimerRef = useRef<number | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -594,7 +594,7 @@ export default function App() {
   const handleOpenSidebarTab = useCallback((tab: SidebarTab) => {
     setSidebarTab(tab);
     if (window.innerWidth < 1024) {
-      sidebarSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setMobilePanelOpen(true);
     }
   }, []);
 
@@ -610,22 +610,71 @@ export default function App() {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  return (
-    <div className="min-h-screen bg-[#F5F7FA] text-slate-900 transition-colors duration-200 dark:bg-[#0F1115] dark:text-slate-100">
-      {/* 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#F5F7FA]/90 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0F1115]/90">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
-          {/* Zone 1: Single text element wordmark */}
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="font-display whitespace-nowrap shrink-0 text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
-          >
-            Gboard
-          </button>
+  const sidebarElement = (onClose?: () => void) => (
+    <StudioSidebar
+      activeTab={sidebarTab}
+      settings={settings}
+      clipboardItems={clipboardItems}
+      shortcuts={shortcuts}
+      personalWords={personalWords}
+      onTabChange={setSidebarTab}
+      onUpdateSettings={updateSettings}
+      onInsertText={(snippet) => {
+        handleInsertText(snippet);
+        showToast('Inserted snippet');
+        if (onClose) onClose();
+      }}
+      onAddClip={(clip) => {
+        addClip(clip);
+        showToast('Snippet added');
+      }}
+      onTogglePinClip={(id) =>
+        setClipboardItems((prev) =>
+          prev
+            .map((c) => (c.id === id ? { ...c, pinned: !c.pinned } : c))
+            .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt)
+        )
+      }
+      onDeleteClip={(id) =>
+        setClipboardItems((prev) => prev.filter((c) => c.id !== id))
+      }
+      onAddShortcut={(shortcut, phrase) => {
+        setShortcuts((prev) => [
+          { id: `sc-${Date.now()}`, shortcut, phrase },
+          ...prev.filter((s) => s.shortcut.toLowerCase() !== shortcut.toLowerCase()),
+        ]);
+        showToast(`Added shortcut "${shortcut}"`);
+      }}
+      onDeleteShortcut={(id) =>
+        setShortcuts((prev) => prev.filter((s) => s.id !== id))
+      }
+      onAddPersonalWord={(word) => {
+        setPersonalWords((prev) => (prev.includes(word) ? prev : [word, ...prev]));
+        showToast(`Saved "${word}"`);
+      }}
+      onDeletePersonalWord={(word) =>
+        setPersonalWords((prev) => prev.filter((w) => w !== word))
+      }
+      onResetDefaults={() => {
+        setSettings(DEFAULT_SETTINGS);
+        showToast('Preferences reset');
+      }}
+      onClose={onClose}
+    />
+  );
 
-          {/* Zone 2: Clean single-line navigation links */}
-          <nav className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex dark:text-slate-400">
+  return (
+    <div className="fixed inset-0 flex h-dvh flex-col overflow-hidden overscroll-none bg-[#F5F7FA] text-slate-900 transition-colors duration-200 dark:bg-[#0F1115] dark:text-slate-100">
+      {/* Fixed Compact Top Bar */}
+      <header className="shrink-0 border-b border-slate-200/80 bg-[#F5F7FA]/95 pt-[env(safe-area-inset-top)] backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0F1115]/95">
+        <div className="mx-auto flex h-12 max-w-7xl items-center justify-between gap-3 px-3 sm:h-14 sm:gap-6 sm:px-6 lg:px-8">
+          {/* Zone 1: Single text element wordmark */}
+          <span className="font-display whitespace-nowrap shrink-0 text-lg font-bold tracking-tight text-slate-900 sm:text-xl dark:text-slate-100">
+            Gboard
+          </span>
+
+          {/* Zone 2: Clean single-line navigation links (desktop) */}
+          <nav className="hidden items-center gap-6 text-sm font-medium text-slate-600 lg:flex dark:text-slate-400">
             {(
               [
                 { id: 'themes', label: 'Themes' },
@@ -652,43 +701,43 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Install + primary action */}
-          <div className="flex shrink-0 items-center gap-2">
+          {/* Zone 3: Mobile panel toggle + Install + Copy */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setMobilePanelOpen(true)}
+              aria-label="Open themes, clipboard, shortcuts, and settings"
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-slate-300/90 bg-white px-2.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 active:scale-[0.98] lg:hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Customize</span>
+            </button>
             <PWAInstallButton />
             <button
               type="button"
               onClick={handleCopyText}
-              className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-xl px-4 py-2 text-xs font-semibold transition-transform active:scale-[0.98]"
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl px-3 text-xs font-semibold transition-transform active:scale-[0.98] sm:h-9 sm:px-4"
               style={{
                 backgroundColor: theme.accentBg,
                 color: theme.accentText,
               }}
             >
               {copiedJustNow ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copiedJustNow ? 'Copied' : 'Copy Text'}</span>
+              <span>{copiedJustNow ? 'Copied' : 'Copy'}</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Main Studio Workspace */}
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
-          {/* Primary Compose + Interactive Keyboard Column */}
-          <section className="flex flex-col gap-5 lg:col-span-7 xl:col-span-8">
-            <div className="flex flex-col gap-1">
-              <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
-                Type, glide, and customize your keyboard.
-              </h1>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                Full interactive touch and desktop typing with live predictions, swipe trails, accents, emojis, and themes.
-              </p>
-            </div>
-
+      {/* Fixed-Viewport Workspace (Zero outer page scroll) */}
+      <main className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 overflow-hidden px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 lg:px-8">
+        <div className="grid h-full min-h-0 w-full grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
+          {/* Primary Compose (fills top) + Pinned Keyboard (anchored bottom) */}
+          <section className="flex h-full min-h-0 flex-col lg:col-span-7 xl:col-span-8">
             <div
-              className={`flex flex-col gap-4 transition-all duration-200 ${
+              className={`flex h-full min-h-0 flex-col gap-2 transition-all duration-200 sm:gap-3 ${
                 settings.phonePreview
-                  ? 'mx-auto w-full max-w-[420px] rounded-[2rem] border border-slate-300/80 bg-white p-3 shadow-lg dark:border-slate-700 dark:bg-slate-950'
+                  ? 'mx-auto w-full max-w-[420px] rounded-[2rem] border border-slate-300/80 bg-white p-2.5 shadow-lg dark:border-slate-700 dark:bg-slate-950'
                   : 'w-full'
               }`}
             >
@@ -738,108 +787,64 @@ export default function App() {
                 }
               />
 
-              <KeyboardView
-                theme={theme}
-                settings={settings}
-                predictions={predictions}
-                clipboardItems={clipboardItems}
-                recentEmojis={recentEmojis}
-                personalWords={personalWords}
-                shiftState={shiftState}
-                physicalPressedKey={physicalPressedKey}
-                enterLabel={mode === 'chat' ? 'send' : mode === 'search' ? 'search' : 'return'}
-                overlay={overlay}
-                isListening={isListening}
-                speechSupported={speechSupported}
-                onOverlayChange={setOverlay}
-                onShiftChange={setShiftState}
-                onCharInput={handleCharInput}
-                onSpace={handleSpace}
-                onBackspace={handleBackspace}
-                onEnter={handleEnter}
-                onMoveCursor={handleMoveCursor}
-                onSelectPrediction={handleSelectPrediction}
-                onGlideWord={handleGlideWord}
-                onInsertText={handleInsertText}
-                onFormatText={handleFormatText}
-                onToggleVoice={handleToggleVoice}
-                onEmojiUsed={(em) =>
-                  setRecentEmojis((prev) => [em, ...prev.filter((x) => x !== em)].slice(0, 32))
-                }
-                onOpenSidebarTab={handleOpenSidebarTab}
-                onUpdateSettings={updateSettings}
-                onCycleLayout={handleCycleLayout}
-              />
-            </div>
-
-            {/* Quiet Gesture Reference Strip */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-1 text-xs text-slate-500 dark:text-slate-400">
-              <span>Glide across letters to swipe words</span>
-              <span aria-hidden="true">·</span>
-              <span>Hold vowels or period for alternate keys</span>
-              <span aria-hidden="true">·</span>
-              <span>Drag spacebar to scrub cursor</span>
-              <span aria-hidden="true">·</span>
-              <span>Swipe left from backspace to delete a word</span>
+              <div className="shrink-0">
+                <KeyboardView
+                  theme={theme}
+                  settings={settings}
+                  predictions={predictions}
+                  clipboardItems={clipboardItems}
+                  recentEmojis={recentEmojis}
+                  personalWords={personalWords}
+                  shiftState={shiftState}
+                  physicalPressedKey={physicalPressedKey}
+                  enterLabel={mode === 'chat' ? 'send' : mode === 'search' ? 'search' : 'return'}
+                  overlay={overlay}
+                  isListening={isListening}
+                  speechSupported={speechSupported}
+                  onOverlayChange={setOverlay}
+                  onShiftChange={setShiftState}
+                  onCharInput={handleCharInput}
+                  onSpace={handleSpace}
+                  onBackspace={handleBackspace}
+                  onEnter={handleEnter}
+                  onMoveCursor={handleMoveCursor}
+                  onSelectPrediction={handleSelectPrediction}
+                  onGlideWord={handleGlideWord}
+                  onInsertText={handleInsertText}
+                  onFormatText={handleFormatText}
+                  onToggleVoice={handleToggleVoice}
+                  onEmojiUsed={(em) =>
+                    setRecentEmojis((prev) => [em, ...prev.filter((x) => x !== em)].slice(0, 32))
+                  }
+                  onOpenSidebarTab={handleOpenSidebarTab}
+                  onUpdateSettings={updateSettings}
+                  onCycleLayout={handleCycleLayout}
+                />
+              </div>
             </div>
           </section>
 
-          {/* Contextual Studio Rail (Themes / Clipboard / Shortcuts / Settings) */}
-          <aside
-            ref={sidebarSectionRef}
-            className="lg:col-span-5 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7.5rem)] xl:col-span-4"
-          >
-            <StudioSidebar
-              activeTab={sidebarTab}
-              settings={settings}
-              clipboardItems={clipboardItems}
-              shortcuts={shortcuts}
-              personalWords={personalWords}
-              onTabChange={setSidebarTab}
-              onUpdateSettings={updateSettings}
-              onInsertText={(snippet) => {
-                handleInsertText(snippet);
-                showToast('Inserted snippet');
-              }}
-              onAddClip={(clip) => {
-                addClip(clip);
-                showToast('Snippet added');
-              }}
-              onTogglePinClip={(id) =>
-                setClipboardItems((prev) =>
-                  prev
-                    .map((c) => (c.id === id ? { ...c, pinned: !c.pinned } : c))
-                    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt)
-                )
-              }
-              onDeleteClip={(id) =>
-                setClipboardItems((prev) => prev.filter((c) => c.id !== id))
-              }
-              onAddShortcut={(shortcut, phrase) => {
-                setShortcuts((prev) => [
-                  { id: `sc-${Date.now()}`, shortcut, phrase },
-                  ...prev.filter((s) => s.shortcut.toLowerCase() !== shortcut.toLowerCase()),
-                ]);
-                showToast(`Added shortcut "${shortcut}"`);
-              }}
-              onDeleteShortcut={(id) =>
-                setShortcuts((prev) => prev.filter((s) => s.id !== id))
-              }
-              onAddPersonalWord={(word) => {
-                setPersonalWords((prev) => (prev.includes(word) ? prev : [word, ...prev]));
-                showToast(`Saved "${word}"`);
-              }}
-              onDeletePersonalWord={(word) =>
-                setPersonalWords((prev) => prev.filter((w) => w !== word))
-              }
-              onResetDefaults={() => {
-                setSettings(DEFAULT_SETTINGS);
-                showToast('Preferences reset');
-              }}
-            />
+          {/* Desktop Contextual Rail (fixed height, scrolls internally only) */}
+          <aside className="hidden h-full min-h-0 overflow-hidden lg:col-span-5 lg:block xl:col-span-4">
+            {sidebarElement()}
           </aside>
         </div>
       </main>
+
+      {/* Mobile Instant Overlay Drawer (zero page scroll) */}
+      {mobilePanelOpen && (
+        <div
+          className="fixed inset-0 z-40 flex flex-col justify-end bg-black/45 p-2 pt-12 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] lg:hidden"
+          onClick={() => setMobilePanelOpen(false)}
+        >
+          <div
+            className="animate-sheet-up flex h-full max-h-[82dvh] w-full flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {sidebarElement(() => setMobilePanelOpen(false))}
+          </div>
+        </div>
+      )}
 
       {/* Offline Status Banner */}
       <OfflineIndicator />
