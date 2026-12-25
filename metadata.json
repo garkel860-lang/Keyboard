@@ -1,0 +1,6 @@
+{
+  "name": "Gboard",
+  "description": "An interactive Gboard-style keyboard studio with glide typing, smart word predictions, Material You themes, emoji picker, clipboard manager, and live cursor control.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

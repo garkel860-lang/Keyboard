@@ -1,0 +1,198 @@
+import { BIGRAMS, DICTIONARY_WORDS, WORD_RANK } from '../data/dictionary';
+import { TextShortcut } from '../types/keyboard';
+
+export interface PredictionItem {
+  label: string;
+  insertText: string;
+  isShortcut?: boolean;
+  isPrimary?: boolean;
+}
+
+function editDistanceAtMostOne(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+    } else {
+      edits++;
+      if (edits > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else {
+        i++;
+        j++;
+      }
+    }
+  }
+  if (i < a.length || j < b.length) edits++;
+  return edits <= 1;
+}
+
+export function getWordContextBeforeCursor(text: string, cursor: number): {
+  currentWord: string;
+  previousWord: string;
+  wordStart: number;
+  isSentenceStart: boolean;
+} {
+  const before = text.slice(0, cursor);
+  const wordMatch = before.match(/([a-zA-Z'’-]+)$/);
+  const currentWord = wordMatch ? wordMatch[1] : '';
+  const wordStart = wordMatch ? cursor - currentWord.length : cursor;
+
+  const beforeCurrent = before.slice(0, wordStart).trimEnd();
+  const prevMatch = beforeCurrent.match(/([a-zA-Z'’-]+)$/);
+  const previousWord = prevMatch ? prevMatch[1].toLowerCase() : '';
+
+  const trimmed = before.slice(0, wordStart).trimEnd();
+  const isSentenceStart =
+    trimmed.length === 0 || /[.!?]\s*$/.test(trimmed) || /\n$/.test(before.slice(0, wordStart));
+
+  return { currentWord, previousWord, wordStart, isSentenceStart };
+}
+
+function matchCasing(suggestion: string, template: string): string {
+  if (!template) return suggestion;
+  if (template.length > 1 && template === template.toUpperCase()) {
+    return suggestion.toUpperCase();
+  }
+  if (template[0] === template[0].toUpperCase()) {
+    return suggestion[0].toUpperCase() + suggestion.slice(1);
+  }
+  return suggestion;
+}
+
+export function getPredictions(
+  text: string,
+  cursor: number,
+  shortcuts: TextShortcut[],
+  personalWords: string[]
+): PredictionItem[] {
+  const { currentWord, previousWord, isSentenceStart } = getWordContextBeforeCursor(text, cursor);
+
+  // If no active word, suggest bigram next words
+  if (!currentWord) {
+    const nextList = BIGRAMS[previousWord] || (isSentenceStart ? ['The', 'I', 'Hey'] : ['the', 'to', 'and']);
+    const formatted = nextList.slice(0, 3).map((w) => {
+      const display = isSentenceStart && w[0] ? w[0].toUpperCase() + w.slice(1) : w;
+      return {
+        label: display,
+        insertText: display,
+      };
+    });
+    // Place best match in the middle like real Gboard
+    if (formatted.length === 3) {
+      return [formatted[1], { ...formatted[0], isPrimary: true }, formatted[2]];
+    }
+    return formatted;
+  }
+
+  const lower = currentWord.toLowerCase();
+  const shortcutMatch = shortcuts.find((s) => s.shortcut.toLowerCase() === lower);
+
+  const pool = Array.from(new Set([...personalWords.map((w) => w.toLowerCase()), ...DICTIONARY_WORDS]));
+
+  const prefixMatches: string[] = [];
+  const fuzzyMatches: string[] = [];
+
+  for (const w of pool) {
+    if (w.startsWith(lower)) {
+      prefixMatches.push(w);
+    } else if (lower.length >= 3 && Math.abs(w.length - lower.length) <= 1 && editDistanceAtMostOne(lower, w)) {
+      fuzzyMatches.push(w);
+    }
+  }
+
+  prefixMatches.sort((a, b) => {
+    if (a === lower) return -1;
+    if (b === lower) return 1;
+    return (WORD_RANK.get(a) ?? 9999) - (WORD_RANK.get(b) ?? 9999);
+  });
+
+  fuzzyMatches.sort((a, b) => (WORD_RANK.get(a) ?? 9999) - (WORD_RANK.get(b) ?? 9999));
+
+  const combined = Array.from(new Set([...prefixMatches, ...fuzzyMatches]));
+  const items: PredictionItem[] = [];
+
+  if (shortcutMatch) {
+    items.push({
+      label: shortcutMatch.phrase.length > 22 ? shortcutMatch.phrase.slice(0, 21) + '…' : shortcutMatch.phrase,
+      insertText: shortcutMatch.phrase,
+      isShortcut: true,
+      isPrimary: true,
+    });
+  }
+
+  for (const word of combined) {
+    if (items.length >= 3) break;
+    const cased = matchCasing(word, currentWord);
+    if (items.some((i) => i.insertText.toLowerCase() === cased.toLowerCase())) continue;
+    items.push({ label: cased, insertText: cased });
+  }
+
+  if (items.length < 3 && !items.some((i) => i.insertText === currentWord)) {
+    items.unshift({ label: currentWord, insertText: currentWord });
+  }
+
+  // Ensure middle slot is the primary suggestion like Gboard
+  if (items.length === 3) {
+    const primaryIdx = items.findIndex((i) => i.isPrimary);
+    if (primaryIdx === 0) {
+      return [items[1], items[0], items[2]];
+    }
+    if (primaryIdx === -1) {
+      return [items[1], { ...items[0], isPrimary: true }, items[2]];
+    }
+  }
+
+  return items.slice(0, 3);
+}
+
+// Unicode text stylers for Gboard-like quick formatting strip
+export const TEXT_FORMATTERS = [
+  {
+    id: 'title',
+    label: 'Title Case',
+    transform: (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase()),
+  },
+  {
+    id: 'upper',
+    label: 'UPPER',
+    transform: (s: string) => s.toUpperCase(),
+  },
+  {
+    id: 'lower',
+    label: 'lower',
+    transform: (s: string) => s.toLowerCase(),
+  },
+  {
+    id: 'bold',
+    label: '𝐁𝐨𝐥𝐝',
+    transform: (s: string) => mapUnicode(s, 0x1d400, 0x1d41a, 0x1d7ce),
+  },
+  {
+    id: 'italic',
+    label: '𝐼𝑡𝑎𝑙𝑖𝑐',
+    transform: (s: string) => mapUnicode(s, 0x1d434, 0x1d44e),
+  },
+  {
+    id: 'mono',
+    label: '𝙼𝚘𝚗𝚘',
+    transform: (s: string) => mapUnicode(s, 0x1d670, 0x1d68a, 0x1d7f6),
+  },
+];
+
+function mapUnicode(str: string, upperStart: number, lowerStart: number, digitStart?: number): string {
+  return Array.from(str)
+    .map((ch) => {
+      const code = ch.charCodeAt(0);
+      if (code >= 65 && code <= 90) return String.fromCodePoint(upperStart + (code - 65));
+      if (code >= 97 && code <= 122) return String.fromCodePoint(lowerStart + (code - 97));
+      if (digitStart !== undefined && code >= 48 && code <= 57) return String.fromCodePoint(digitStart + (code - 48));
+      return ch;
+    })
+    .join('');
+}
