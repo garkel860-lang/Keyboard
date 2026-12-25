@@ -66,6 +66,43 @@ function buildIdealPath(word: string, keyMap: Map<string, KeyRect>, baseKeyMap: 
   return normalizePath(pts, 24);
 }
 
+interface GlideEntry {
+  word: string;
+  baseChars: string[];
+  uniqueChars: string[];
+  first: string;
+  last: string;
+  rank: number;
+}
+
+function buildGlideEntry(word: string, rank: number): GlideEntry | null {
+  if (word.includes('/')) return null;
+  const baseWord = stripCombining(word);
+  if (baseWord.length < 2 || baseWord.length > 16) return null;
+  const baseChars = Array.from(baseWord);
+  return {
+    word,
+    baseChars,
+    uniqueChars: Array.from(new Set(baseChars)),
+    first: baseChars[0],
+    last: baseChars[baseChars.length - 1],
+    rank,
+  };
+}
+
+function buildGlideIndex(words: string[], rankMap: Map<string, number>): GlideEntry[] {
+  const entries: GlideEntry[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const entry = buildGlideEntry(word, rankMap.get(word) ?? i);
+    if (entry) entries.push(entry);
+  }
+  return entries;
+}
+
+const ENGLISH_GLIDE_INDEX = buildGlideIndex(DICTIONARY_WORDS, WORD_RANK);
+const NUER_GLIDE_INDEX = buildGlideIndex(NUER_DICTIONARY_WORDS, NUER_WORD_RANK);
+
 /**
  * Matches a pointer glide path against dictionary + personal words
  * supporting both English and Nuer (Unicode letters + combining marks).
@@ -80,7 +117,7 @@ export function matchGlideWords(
   if (rawPoints.length < 3 || keyRects.length === 0) return [];
 
   const isNuer = layoutId === 'nuer';
-  const activeDict = isNuer ? NUER_DICTIONARY_WORDS : DICTIONARY_WORDS;
+  const activeIndex = isNuer ? NUER_GLIDE_INDEX : ENGLISH_GLIDE_INDEX;
   const activeRank = isNuer ? NUER_WORD_RANK : WORD_RANK;
 
   const keyMap = new Map<string, KeyRect>();
@@ -133,27 +170,31 @@ export function matchGlideWords(
 
   const userNorm = normalizePath(rawPoints, 24);
   const visitedSet = new Set(visited);
-  const pool =
-    extraWords.length > 0
-      ? Array.from(new Set([...extraWords.map((w) => w.toLowerCase()), ...activeDict]))
-      : activeDict;
+  const seenWords = new Set<string>();
+  const candidates: GlideEntry[] = [];
+  for (const raw of extraWords) {
+    const lower = raw.toLowerCase();
+    if (seenWords.has(lower)) continue;
+    const entry = buildGlideEntry(lower, activeRank.get(lower) ?? 0);
+    if (entry) {
+      seenWords.add(lower);
+      candidates.push(entry);
+    }
+  }
 
   const scored: { word: string; score: number }[] = [];
 
-  for (const word of pool) {
-    const baseWord = stripCombining(word);
-    if (baseWord.length < 2 || baseWord.length > 16) continue;
-    const baseChars = Array.from(baseWord);
-    const first = baseChars[0];
-    const last = baseChars[baseChars.length - 1];
-    if (!startCandidates.has(first) || !endCandidates.has(last)) continue;
+  const scoreEntry = (entry: GlideEntry) => {
+    if (!startCandidates.has(entry.first) || !endCandidates.has(entry.last)) return;
 
-    const uniqueChars = new Set(baseChars);
-    const overlapCount = Array.from(uniqueChars).filter((c) => visitedSet.has(c)).length;
-    if (overlapCount / uniqueChars.size < 0.45) continue;
+    let overlapCount = 0;
+    for (const c of entry.uniqueChars) {
+      if (visitedSet.has(c)) overlapCount++;
+    }
+    if (overlapCount / entry.uniqueChars.length < 0.45) return;
 
-    const ideal = buildIdealPath(word, keyMap, baseKeyMap);
-    if (!ideal) continue;
+    const ideal = buildIdealPath(entry.word, keyMap, baseKeyMap);
+    if (!ideal) return;
 
     let shapeDist = 0;
     for (let i = 0; i < 24; i++) {
@@ -161,24 +202,32 @@ export function matchGlideWords(
     }
     shapeDist /= 24;
 
-    const startRect = baseKeyMap.get(first);
-    const endRect = baseKeyMap.get(last);
-    if (!startRect || !endRect) continue;
+    const startRect = baseKeyMap.get(entry.first);
+    const endRect = baseKeyMap.get(entry.last);
+    if (!startRect || !endRect) return;
     const startErr = dist(start, { x: startRect.cx, y: startRect.cy });
     const endErr = dist(end, { x: endRect.cx, y: endRect.cy });
 
-    const rank = activeRank.get(word) ?? 900;
-    const freqBonus = Math.min(rank, 1500) * 0.011;
+    const freqBonus = Math.min(entry.rank, 5000) * 0.006;
 
     let subIdx = 0;
     for (const ch of visited) {
-      if (ch === baseChars[subIdx]) subIdx++;
-      if (subIdx === baseChars.length) break;
+      if (ch === entry.baseChars[subIdx]) subIdx++;
+      if (subIdx === entry.baseChars.length) break;
     }
-    const subMissPenalty = (baseChars.length - subIdx) * (avgKeyW * 0.14);
+    const subMissPenalty = (entry.baseChars.length - subIdx) * (avgKeyW * 0.14);
 
     const score = shapeDist + startErr * 0.55 + endErr * 0.55 + freqBonus + subMissPenalty;
-    scored.push({ word, score });
+    scored.push({ word: entry.word, score });
+  };
+
+  for (const entry of candidates) {
+    scoreEntry(entry);
+  }
+  for (let i = 0; i < activeIndex.length; i++) {
+    const entry = activeIndex[i];
+    if (seenWords.size > 0 && seenWords.has(entry.word)) continue;
+    scoreEntry(entry);
   }
 
   scored.sort((a, b) => a.score - b.score);

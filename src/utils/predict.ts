@@ -37,6 +37,27 @@ function stripCombining(s: string): string {
   return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
+interface IndexedWord {
+  word: string;
+  stripped: string;
+  rank: number;
+}
+
+const FALLBACK_RANK = 999999;
+
+function buildIndex(words: string[], rankMap: Map<string, number>): IndexedWord[] {
+  return words.map((word, idx) => ({
+    word,
+    stripped: stripCombining(word),
+    rank: rankMap.get(word) ?? idx,
+  }));
+}
+
+const ENGLISH_INDEX = buildIndex(DICTIONARY_WORDS, WORD_RANK);
+const NUER_INDEX = buildIndex(NUER_DICTIONARY_WORDS, NUER_WORD_RANK);
+
+const WORD_BEFORE_CURSOR_RE = /(?:^|[\s([{"'“‘.,;:!?])(\/[\p{L}\p{M}'’\/-]*|[\p{L}\p{M}][\p{L}\p{M}'’\/-]*)$/u;
+
 export function getWordContextBeforeCursor(text: string, cursor: number): {
   currentWord: string;
   previousWord: string;
@@ -44,12 +65,12 @@ export function getWordContextBeforeCursor(text: string, cursor: number): {
   isSentenceStart: boolean;
 } {
   const before = text.slice(0, cursor);
-  const wordMatch = before.match(/([\p{L}\p{M}'’-]+)$/u);
+  const wordMatch = before.match(WORD_BEFORE_CURSOR_RE);
   const currentWord = wordMatch ? wordMatch[1] : '';
   const wordStart = wordMatch ? cursor - currentWord.length : cursor;
 
   const beforeCurrent = before.slice(0, wordStart).trimEnd();
-  const prevMatch = beforeCurrent.match(/([\p{L}\p{M}'’-]+)$/u);
+  const prevMatch = beforeCurrent.match(WORD_BEFORE_CURSOR_RE);
   const previousWord = prevMatch ? prevMatch[1].toLowerCase() : '';
 
   const trimmed = before.slice(0, wordStart).trimEnd();
@@ -81,7 +102,7 @@ export function getPredictions(
   layoutId: LayoutId = 'nuer'
 ): PredictionItem[] {
   const isNuer = layoutId === 'nuer';
-  const activeDict = isNuer ? NUER_DICTIONARY_WORDS : DICTIONARY_WORDS;
+  const activeIndex = isNuer ? NUER_INDEX : ENGLISH_INDEX;
   const activeRank = isNuer ? NUER_WORD_RANK : WORD_RANK;
   const activeBigrams = isNuer ? NUER_BIGRAMS : BIGRAMS;
 
@@ -116,31 +137,68 @@ export function getPredictions(
   const baseLower = stripCombining(lower);
   const shortcutMatch = shortcuts.find((s) => s.shortcut.toLowerCase() === lower);
 
-  const pool = Array.from(new Set([...personalWords.map((w) => w.toLowerCase()), ...activeDict]));
-
   const prefixMatches: string[] = [];
   const fuzzyMatches: string[] = [];
+  const seen = new Set<string>();
+  const exactExistsInPersonal = personalWords.some((w) => w.toLowerCase() === lower);
 
-  for (const w of pool) {
+  // 1. Check personal words first
+  for (const raw of personalWords) {
+    const w = raw.toLowerCase();
+    if (seen.has(w)) continue;
+    const stripped = stripCombining(w);
     if (w.startsWith(lower)) {
+      seen.add(w);
       prefixMatches.push(w);
-    } else if (isNuer && baseLower.length >= 1 && stripCombining(w).startsWith(baseLower)) {
-      // Allow finding accented Nuer words like "bä", "ɣän", "ji̱n" even before adding combining mark
+    } else if (isNuer && baseLower.length >= 1 && stripped.startsWith(baseLower)) {
+      seen.add(w);
       fuzzyMatches.push(w);
     } else if (lower.length >= 3 && Math.abs(w.length - lower.length) <= 1 && editDistanceAtMostOne(lower, w)) {
+      seen.add(w);
       fuzzyMatches.push(w);
+    }
+  }
+
+  // 2. Ensure exact dictionary match is always included before capping
+  if (!exactExistsInPersonal && activeRank.has(lower) && !seen.has(lower)) {
+    seen.add(lower);
+    prefixMatches.push(lower);
+  }
+
+  // 3. Scan frequency-ordered precomputed index (no per-keystroke normalize calls)
+  const MAX_PREFIX = 40;
+  const MAX_FUZZY = 40;
+  const allowStrippedPrefix = isNuer && baseLower.length >= 1;
+  const allowEditDist = lower.length >= 3;
+
+  for (let i = 0; i < activeIndex.length; i++) {
+    if (prefixMatches.length >= MAX_PREFIX && fuzzyMatches.length >= MAX_FUZZY) break;
+    const entry = activeIndex[i];
+    if (seen.has(entry.word)) continue;
+
+    if (prefixMatches.length < MAX_PREFIX && entry.word.startsWith(lower)) {
+      seen.add(entry.word);
+      prefixMatches.push(entry.word);
+    } else if (fuzzyMatches.length < MAX_FUZZY) {
+      if (allowStrippedPrefix && entry.stripped.startsWith(baseLower)) {
+        seen.add(entry.word);
+        fuzzyMatches.push(entry.word);
+      } else if (allowEditDist && Math.abs(entry.word.length - lower.length) <= 1 && editDistanceAtMostOne(lower, entry.word)) {
+        seen.add(entry.word);
+        fuzzyMatches.push(entry.word);
+      }
     }
   }
 
   prefixMatches.sort((a, b) => {
     if (a === lower) return -1;
     if (b === lower) return 1;
-    return (activeRank.get(a) ?? 9999) - (activeRank.get(b) ?? 9999);
+    return (activeRank.get(a) ?? FALLBACK_RANK) - (activeRank.get(b) ?? FALLBACK_RANK);
   });
 
-  fuzzyMatches.sort((a, b) => (activeRank.get(a) ?? 9999) - (activeRank.get(b) ?? 9999));
+  fuzzyMatches.sort((a, b) => (activeRank.get(a) ?? FALLBACK_RANK) - (activeRank.get(b) ?? FALLBACK_RANK));
 
-  const combined = Array.from(new Set([...prefixMatches, ...fuzzyMatches]));
+  const combined = [...prefixMatches, ...fuzzyMatches];
   const items: PredictionItem[] = [];
 
   if (shortcutMatch) {
