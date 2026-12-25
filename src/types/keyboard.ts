@@ -1,4 +1,4 @@
-export type LayoutId = 'qwerty' | 'azerty' | 'dvorak' | 'colemak';
+export type LayoutId = 'nuer' | 'qwerty' | 'azerty' | 'dvorak' | 'colemak';
 
 export type KeyboardLayer = 'letters' | 'symbols1' | 'symbols2';
 

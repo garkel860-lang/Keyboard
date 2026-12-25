@@ -120,7 +120,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
 
   const handleWordSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const w = newWord.trim().toLowerCase().replace(/[^a-z']/g, '');
+    const w = newWord.trim().toLowerCase().replace(/[^\p{L}\p{M}'’-]/gu, '');
     if (!w) return;
     onAddPersonalWord(w);
     setNewWord('');
@@ -399,7 +399,9 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                 Personal Dictionary
               </h3>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Custom names or terms included in autocomplete and glide typing.
+                {settings.layoutId === 'nuer'
+                  ? 'Add Nuer words (including ŋ, ɣ, ɛ, ɔ, and accents) to expand the editable Nuer dictionary.'
+                  : 'Custom names or terms included in autocomplete and glide typing.'}
               </p>
 
               <form onSubmit={handleWordSubmit} className="mt-3 flex gap-2">
@@ -407,7 +409,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                   type="text"
                   value={newWord}
                   onChange={(e) => setNewWord(e.target.value)}
-                  placeholder="Add custom word"
+                  placeholder={settings.layoutId === 'nuer' ? 'Add Nuer word (e.g. ji̱n)' : 'Add custom word'}
                   className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-slate-400 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:placeholder-slate-500"
                 />
                 <button

@@ -1,5 +1,6 @@
 import { BIGRAMS, DICTIONARY_WORDS, WORD_RANK } from '../data/dictionary';
-import { TextShortcut } from '../types/keyboard';
+import { NUER_BIGRAMS, NUER_DICTIONARY_WORDS, NUER_WORD_RANK } from '../data/nuerDictionary';
+import { LayoutId, TextShortcut } from '../types/keyboard';
 
 export interface PredictionItem {
   label: string;
@@ -32,6 +33,10 @@ function editDistanceAtMostOne(a: string, b: string): boolean {
   return edits <= 1;
 }
 
+function stripCombining(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 export function getWordContextBeforeCursor(text: string, cursor: number): {
   currentWord: string;
   previousWord: string;
@@ -39,12 +44,12 @@ export function getWordContextBeforeCursor(text: string, cursor: number): {
   isSentenceStart: boolean;
 } {
   const before = text.slice(0, cursor);
-  const wordMatch = before.match(/([a-zA-Z'’-]+)$/);
+  const wordMatch = before.match(/([\p{L}\p{M}'’-]+)$/u);
   const currentWord = wordMatch ? wordMatch[1] : '';
   const wordStart = wordMatch ? cursor - currentWord.length : cursor;
 
   const beforeCurrent = before.slice(0, wordStart).trimEnd();
-  const prevMatch = beforeCurrent.match(/([a-zA-Z'’-]+)$/);
+  const prevMatch = beforeCurrent.match(/([\p{L}\p{M}'’-]+)$/u);
   const previousWord = prevMatch ? prevMatch[1].toLowerCase() : '';
 
   const trimmed = before.slice(0, wordStart).trimEnd();
@@ -56,11 +61,14 @@ export function getWordContextBeforeCursor(text: string, cursor: number): {
 
 function matchCasing(suggestion: string, template: string): string {
   if (!template) return suggestion;
-  if (template.length > 1 && template === template.toUpperCase()) {
+  const firstTemplate = Array.from(template)[0];
+  if (template.length > 1 && template === template.toUpperCase() && template !== template.toLowerCase()) {
     return suggestion.toUpperCase();
   }
-  if (template[0] === template[0].toUpperCase()) {
-    return suggestion[0].toUpperCase() + suggestion.slice(1);
+  if (firstTemplate && firstTemplate === firstTemplate.toUpperCase() && firstTemplate !== firstTemplate.toLowerCase()) {
+    const chars = Array.from(suggestion);
+    chars[0] = chars[0].toUpperCase();
+    return chars.join('');
   }
   return suggestion;
 }
@@ -69,15 +77,29 @@ export function getPredictions(
   text: string,
   cursor: number,
   shortcuts: TextShortcut[],
-  personalWords: string[]
+  personalWords: string[],
+  layoutId: LayoutId = 'nuer'
 ): PredictionItem[] {
+  const isNuer = layoutId === 'nuer';
+  const activeDict = isNuer ? NUER_DICTIONARY_WORDS : DICTIONARY_WORDS;
+  const activeRank = isNuer ? NUER_WORD_RANK : WORD_RANK;
+  const activeBigrams = isNuer ? NUER_BIGRAMS : BIGRAMS;
+
   const { currentWord, previousWord, isSentenceStart } = getWordContextBeforeCursor(text, cursor);
 
   // If no active word, suggest bigram next words
   if (!currentWord) {
-    const nextList = BIGRAMS[previousWord] || (isSentenceStart ? ['The', 'I', 'Hey'] : ['the', 'to', 'and']);
+    const defaultNext = isNuer
+      ? isSentenceStart
+        ? ['Male', 'Ɣän', 'Thok']
+        : ['kɛ', 'ci', 'bä']
+      : isSentenceStart
+        ? ['The', 'I', 'Hey']
+        : ['the', 'to', 'and'];
+    const nextList = activeBigrams[previousWord] || activeBigrams[stripCombining(previousWord)] || defaultNext;
     const formatted = nextList.slice(0, 3).map((w) => {
-      const display = isSentenceStart && w[0] ? w[0].toUpperCase() + w.slice(1) : w;
+      const chars = Array.from(w);
+      const display = isSentenceStart && chars[0] ? chars[0].toUpperCase() + chars.slice(1).join('') : w;
       return {
         label: display,
         insertText: display,
@@ -91,9 +113,10 @@ export function getPredictions(
   }
 
   const lower = currentWord.toLowerCase();
+  const baseLower = stripCombining(lower);
   const shortcutMatch = shortcuts.find((s) => s.shortcut.toLowerCase() === lower);
 
-  const pool = Array.from(new Set([...personalWords.map((w) => w.toLowerCase()), ...DICTIONARY_WORDS]));
+  const pool = Array.from(new Set([...personalWords.map((w) => w.toLowerCase()), ...activeDict]));
 
   const prefixMatches: string[] = [];
   const fuzzyMatches: string[] = [];
@@ -101,6 +124,9 @@ export function getPredictions(
   for (const w of pool) {
     if (w.startsWith(lower)) {
       prefixMatches.push(w);
+    } else if (isNuer && baseLower.length >= 1 && stripCombining(w).startsWith(baseLower)) {
+      // Allow finding accented Nuer words like "bä", "ɣän", "ji̱n" even before adding combining mark
+      fuzzyMatches.push(w);
     } else if (lower.length >= 3 && Math.abs(w.length - lower.length) <= 1 && editDistanceAtMostOne(lower, w)) {
       fuzzyMatches.push(w);
     }
@@ -109,10 +135,10 @@ export function getPredictions(
   prefixMatches.sort((a, b) => {
     if (a === lower) return -1;
     if (b === lower) return 1;
-    return (WORD_RANK.get(a) ?? 9999) - (WORD_RANK.get(b) ?? 9999);
+    return (activeRank.get(a) ?? 9999) - (activeRank.get(b) ?? 9999);
   });
 
-  fuzzyMatches.sort((a, b) => (WORD_RANK.get(a) ?? 9999) - (WORD_RANK.get(b) ?? 9999));
+  fuzzyMatches.sort((a, b) => (activeRank.get(a) ?? 9999) - (activeRank.get(b) ?? 9999));
 
   const combined = Array.from(new Set([...prefixMatches, ...fuzzyMatches]));
   const items: PredictionItem[] = [];

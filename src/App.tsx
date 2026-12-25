@@ -12,6 +12,7 @@ import {
   ClipboardItem,
 } from './types/keyboard';
 import { DEFAULT_SHORTCUTS } from './data/dictionary';
+import { NUER_DEFAULT_SHORTCUTS } from './data/nuerDictionary';
 import { LETTER_LAYOUTS } from './data/layouts';
 import { getThemeById } from './data/themes';
 import {
@@ -24,18 +25,18 @@ import { KeyboardView } from './components/KeyboardView';
 import { StudioSidebar } from './components/StudioSidebar';
 
 const STORAGE_KEYS = {
-  settings: 'gboard_web_settings_v1',
+  settings: 'gboard_web_settings_v2',
   text: 'gboard_web_text_v1',
   messages: 'gboard_web_messages_v1',
   clipboard: 'gboard_web_clipboard_v1',
-  shortcuts: 'gboard_web_shortcuts_v1',
+  shortcuts: 'gboard_web_shortcuts_v2',
   dictionary: 'gboard_web_dictionary_v1',
   recentEmojis: 'gboard_web_recent_emojis_v1',
 };
 
 const DEFAULT_SETTINGS: KeyboardSettings = {
   themeId: 'pixel-light',
-  layoutId: 'qwerty',
+  layoutId: 'nuer',
   showNumberRow: false,
   showKeyBorders: true,
   showPopupPreview: true,
@@ -123,7 +124,10 @@ export default function App() {
     loadJson<ClipboardItem[]>(STORAGE_KEYS.clipboard, INITIAL_CLIPS)
   );
   const [shortcuts, setShortcuts] = useState<TextShortcut[]>(() =>
-    loadJson<TextShortcut[]>(STORAGE_KEYS.shortcuts, DEFAULT_SHORTCUTS)
+    loadJson<TextShortcut[]>(STORAGE_KEYS.shortcuts, [
+      ...NUER_DEFAULT_SHORTCUTS,
+      ...DEFAULT_SHORTCUTS,
+    ])
   );
   const [personalWords, setPersonalWords] = useState<string[]>(() =>
     loadJson<string[]>(STORAGE_KEYS.dictionary, [])
@@ -577,8 +581,8 @@ export default function App() {
   }, [settings.syncPhysicalKeyboard]);
 
   const predictions = useMemo(
-    () => getPredictions(text, cursor, shortcuts, personalWords),
-    [text, cursor, shortcuts, personalWords]
+    () => getPredictions(text, cursor, shortcuts, personalWords, settings.layoutId),
+    [text, cursor, shortcuts, personalWords, settings.layoutId]
   );
 
   const handleOpenSidebarTab = useCallback((tab: SidebarTab) => {

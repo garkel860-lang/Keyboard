@@ -1,6 +1,14 @@
 import { LayoutId } from '../types/keyboard';
 
 export const LETTER_LAYOUTS: Record<LayoutId, { label: string; rows: string[][] }> = {
+  nuer: {
+    label: 'Nuer',
+    rows: [
+      ['ŋ', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+      ['a', 'ɛ', 'd', 'ɣ', 'g', 'h', 'j', 'k', 'l'],
+      ['z', 'ɔ', 'c', 'ɛ̱̈', 'b', 'n', 'm'],
+    ],
+  },
   qwerty: {
     label: 'QWERTY',
     rows: [
@@ -88,6 +96,41 @@ export const LONG_PRESS_MAP: Record<string, string[]> = {
   '3': ['¾', '³'],
   '4': ['⁴'],
   '5': ['⁵'],
+};
+
+/**
+ * Nuer-specific long-press map:
+ * a = a̱, ä | e = e̱, ë | i = i̱ | o = ö, o̱ | ɛ = ɛ̈ | n = ny, nh | d = dh | t = th
+ * Plus original QWERTY letters (q, f, s, x, v) as secondary options on replaced keys.
+ */
+export const NUER_LONG_PRESS_MAP: Record<string, string[]> = {
+  ...LONG_PRESS_MAP,
+  a: ['a̱', 'ä'],
+  e: ['e̱', 'ë'],
+  i: ['i̱'],
+  o: ['ö', 'o̱'],
+  ɛ: ['ɛ̈', 's'],
+  n: ['ny', 'nh'],
+  d: ['dh'],
+  t: ['th'],
+  ŋ: ['q'],
+  ɣ: ['f'],
+  ɔ: ['x'],
+  'ɛ̱̈': ['v'],
+};
+
+/**
+ * Subtle corner key hints shown on the Nuer layout for quick discovery.
+ */
+export const NUER_KEY_HINTS: Record<string, string> = {
+  a: 'a̱',
+  e: 'e̱',
+  i: 'i̱',
+  o: 'ö',
+  ɛ: 'ɛ̈',
+  n: 'ny',
+  d: 'dh',
+  t: 'th',
 };
 
 export interface EmojiCategory {

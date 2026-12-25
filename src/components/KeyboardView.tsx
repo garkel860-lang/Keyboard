@@ -36,6 +36,8 @@ import {
   EMOJI_CATEGORIES,
   LETTER_LAYOUTS,
   LONG_PRESS_MAP,
+  NUER_KEY_HINTS,
+  NUER_LONG_PRESS_MAP,
   NUMBER_ROW,
   SYMBOL_ROWS_1,
   SYMBOL_ROWS_2,
@@ -225,9 +227,27 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
     [settings.showPopupPreview]
   );
 
+  const isNuer = settings.layoutId === 'nuer';
+  const activeLongPressMap = isNuer ? NUER_LONG_PRESS_MAP : LONG_PRESS_MAP;
+
+  const isLetterKey = (key: string) => /^[\p{L}\p{M}]+$/u.test(key);
+
+  const applyCasing = useCallback(
+    (str: string) => {
+      if (layer !== 'letters') return str;
+      if (shiftState === 'off') return str.toLowerCase();
+      if (shiftState === 'caps') return str.toUpperCase();
+      // Single shift: capitalize first grapheme/code point (e.g. ny -> Ny, ŋ -> Ŋ, ɛ̱̈ -> Ɛ̱̈)
+      const firstMatch = str.match(/^(\p{L}\p{M}*)/u);
+      if (!firstMatch) return str.toUpperCase();
+      return firstMatch[1].toUpperCase() + str.slice(firstMatch[1].length);
+    },
+    [layer, shiftState]
+  );
+
   const displayChar = useCallback(
     (ch: string) => {
-      if (layer === 'letters' && /[a-z]/i.test(ch)) {
+      if (layer === 'letters' && isLetterKey(ch)) {
         return shiftState === 'off' ? ch.toLowerCase() : ch.toUpperCase();
       }
       return ch;
@@ -237,7 +257,7 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
 
   const openAccentMenu = useCallback(
     (key: string) => {
-      const options = LONG_PRESS_MAP[key.toLowerCase()];
+      const options = activeLongPressMap[key.toLowerCase()];
       if (!options || options.length === 0) return false;
       const grid = gridRef.current;
       const btn = keyButtonRefs.current.get(key);
@@ -245,7 +265,7 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
       const gr = grid.getBoundingClientRect();
       const br = btn.getBoundingClientRect();
       const formattedOptions = options.map((opt) =>
-        layer === 'letters' && shiftState !== 'off' && /[a-zà-ž]/i.test(opt) ? opt.toUpperCase() : opt
+        layer === 'letters' && isLetterKey(opt) ? applyCasing(opt) : opt
       );
       setPopupKey(null);
       setAccentMenu({
@@ -261,7 +281,7 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
       if (settings.hapticsEnabled) triggerHaptic(14);
       return true;
     },
-    [layer, shiftState, settings.hapticsEnabled]
+    [activeLongPressMap, applyCasing, layer, settings.hapticsEnabled]
   );
 
   // Pointer handlers for key grid (supports tap, popup preview, long-press accents, and glide typing)
@@ -291,12 +311,12 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
     sound('key');
 
     // Measure rects once on pointer down for glide matching
-    if (layer === 'letters' && settings.glideTyping && /[a-z]/i.test(key)) {
+    if (layer === 'letters' && settings.glideTyping && isLetterKey(key)) {
       measureKeyRects();
     }
 
     // Start long-press timer for accent popup
-    if (LONG_PRESS_MAP[key.toLowerCase()]) {
+    if (activeLongPressMap[key.toLowerCase()]) {
       longPressTimerRef.current = window.setTimeout(() => {
         if (!isGlidingRef.current && pointerDownKeyRef.current === key) {
           longPressTriggeredRef.current = true;
@@ -338,7 +358,7 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
     }
 
     // Trigger glide typing on letter layer
-    if (layer === 'letters' && settings.glideTyping && /[a-z]/i.test(downKey) && moveDist > 18) {
+    if (layer === 'letters' && settings.glideTyping && isLetterKey(downKey) && moveDist > 18) {
       isGlidingRef.current = true;
       setPopupKey(null);
       setActiveKey(null);
@@ -352,9 +372,9 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
 
         // Throttle preview computation lightly
         if (nextPts.length % 3 === 0 || nextPts.length < 10) {
-          const candidates = matchGlideWords(nextPts, keyRectsRef.current, personalWords, 1);
+          const candidates = matchGlideWords(nextPts, keyRectsRef.current, personalWords, 1, settings.layoutId);
           if (candidates[0]) {
-            const word = shiftState !== 'off' ? candidates[0][0].toUpperCase() + candidates[0].slice(1) : candidates[0];
+            const word = applyCasing(candidates[0]);
             setGlidePreview(word);
           }
         }
@@ -392,14 +412,9 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
     // Glide completion
     if (isGlidingRef.current) {
       const pts = glidePointsRef.current;
-      const matches = matchGlideWords(pts, keyRectsRef.current, personalWords, 3);
+      const matches = matchGlideWords(pts, keyRectsRef.current, personalWords, 3, settings.layoutId);
       if (matches[0]) {
-        const chosen =
-          shiftState === 'caps'
-            ? matches[0].toUpperCase()
-            : shiftState === 'shift'
-              ? matches[0][0].toUpperCase() + matches[0].slice(1)
-              : matches[0];
+        const chosen = applyCasing(matches[0]);
         onGlideWord(chosen);
       } else {
         onCharInput(displayChar(downKey));
@@ -1228,9 +1243,11 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
             <div className="flex w-full gap-1 sm:gap-1.5">
               {rows[0].map((ch, idx) => {
                 const topHint =
-                  layer === 'letters' && !settings.showNumberRow && settings.layoutId === 'qwerty' && idx < 10
-                    ? String((idx + 1) % 10)
-                    : undefined;
+                  layer === 'letters' && isNuer
+                    ? NUER_KEY_HINTS[ch]
+                    : layer === 'letters' && !settings.showNumberRow && settings.layoutId === 'qwerty' && idx < 10
+                      ? String((idx + 1) % 10)
+                      : undefined;
                 return (
                   <button
                     key={ch}
@@ -1240,7 +1257,7 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
                       else keyButtonRefs.current.delete(ch);
                     }}
                     onPointerDown={(e) => handleGridPointerDown(ch, e)}
-                    className={`relative flex ${keyHeightClass} flex-1 items-center justify-center rounded-lg text-[19px] font-medium transition-transform active:scale-[0.96] sm:text-[21px]`}
+                    className={`relative flex ${keyHeightClass} flex-1 items-center justify-center rounded-lg text-[19px] font-medium leading-normal transition-transform active:scale-[0.96] sm:text-[21px]`}
                     style={getKeyStyle(ch)}
                   >
                     {topHint && (
@@ -1259,21 +1276,32 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
 
             {/* Row 2 */}
             <div className={`flex w-full gap-1 sm:gap-1.5 ${rows[1].length === 9 ? 'px-[4.5%]' : ''}`}>
-              {rows[1].map((ch) => (
-                <button
-                  key={ch}
-                  type="button"
-                  ref={(el) => {
-                    if (el) keyButtonRefs.current.set(ch, el);
-                    else keyButtonRefs.current.delete(ch);
-                  }}
-                  onPointerDown={(e) => handleGridPointerDown(ch, e)}
-                  className={`relative flex ${keyHeightClass} flex-1 items-center justify-center rounded-lg text-[19px] font-medium transition-transform active:scale-[0.96] sm:text-[21px]`}
-                  style={getKeyStyle(ch)}
-                >
-                  {displayChar(ch)}
-                </button>
-              ))}
+              {rows[1].map((ch) => {
+                const topHint = layer === 'letters' && isNuer ? NUER_KEY_HINTS[ch] : undefined;
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    ref={(el) => {
+                      if (el) keyButtonRefs.current.set(ch, el);
+                      else keyButtonRefs.current.delete(ch);
+                    }}
+                    onPointerDown={(e) => handleGridPointerDown(ch, e)}
+                    className={`relative flex ${keyHeightClass} flex-1 items-center justify-center rounded-lg text-[19px] font-medium leading-normal transition-transform active:scale-[0.96] sm:text-[21px]`}
+                    style={getKeyStyle(ch)}
+                  >
+                    {topHint && (
+                      <span
+                        className="pointer-events-none absolute top-0.5 right-1 text-[9px] font-normal leading-none"
+                        style={{ color: theme.keyHintText }}
+                      >
+                        {topHint}
+                      </span>
+                    )}
+                    {displayChar(ch)}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Row 3 with Shift + Backspace */}
@@ -1310,21 +1338,32 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
                 )}
               </button>
 
-              {rows[2].map((ch) => (
-                <button
-                  key={ch}
-                  type="button"
-                  ref={(el) => {
-                    if (el) keyButtonRefs.current.set(ch, el);
-                    else keyButtonRefs.current.delete(ch);
-                  }}
-                  onPointerDown={(e) => handleGridPointerDown(ch, e)}
-                  className={`relative flex ${keyHeightClass} flex-1 items-center justify-center rounded-lg text-[19px] font-medium transition-transform active:scale-[0.96] sm:text-[21px]`}
-                  style={getKeyStyle(ch)}
-                >
-                  {displayChar(ch)}
-                </button>
-              ))}
+              {rows[2].map((ch) => {
+                const topHint = layer === 'letters' && isNuer ? NUER_KEY_HINTS[ch] : undefined;
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    ref={(el) => {
+                      if (el) keyButtonRefs.current.set(ch, el);
+                      else keyButtonRefs.current.delete(ch);
+                    }}
+                    onPointerDown={(e) => handleGridPointerDown(ch, e)}
+                    className={`relative flex ${keyHeightClass} flex-1 items-center justify-center rounded-lg text-[19px] font-medium leading-normal transition-transform active:scale-[0.96] sm:text-[21px]`}
+                    style={getKeyStyle(ch)}
+                  >
+                    {topHint && (
+                      <span
+                        className="pointer-events-none absolute top-0.5 right-1 text-[9px] font-normal leading-none"
+                        style={{ color: theme.keyHintText }}
+                      >
+                        {topHint}
+                      </span>
+                    )}
+                    {displayChar(ch)}
+                  </button>
+                );
+              })}
 
               <button
                 type="button"

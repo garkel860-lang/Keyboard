@@ -1,8 +1,17 @@
-import { KeyRect, Point } from '../types/keyboard';
+import { KeyRect, LayoutId, Point } from '../types/keyboard';
 import { DICTIONARY_WORDS, WORD_RANK } from '../data/dictionary';
+import { NUER_DICTIONARY_WORDS, NUER_WORD_RANK } from '../data/nuerDictionary';
 
 function dist(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function stripCombining(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+function isLetterGlyph(key: string): boolean {
+  return /^[\p{L}\p{M}]+$/u.test(key);
 }
 
 function normalizePath(points: Point[], targetCount = 24): Point[] {
@@ -40,14 +49,17 @@ function normalizePath(points: Point[], targetCount = 24): Point[] {
   return resampled;
 }
 
-function buildIdealPath(word: string, keyMap: Map<string, KeyRect>): Point[] | null {
+function buildIdealPath(word: string, keyMap: Map<string, KeyRect>, baseKeyMap: Map<string, KeyRect>): Point[] | null {
+  const chars = Array.from(word.toLowerCase());
   const pts: Point[] = [];
-  for (let i = 0; i < word.length; i++) {
-    const ch = word[i];
-    // Skip consecutive duplicate letters for gesture matching
-    if (i > 0 && ch === word[i - 1]) continue;
-    const rect = keyMap.get(ch);
-    if (!rect) return null;
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const stripped = stripCombining(ch);
+    if (i > 0 && ch === chars[i - 1]) continue;
+    const rect = keyMap.get(ch) || baseKeyMap.get(stripped);
+    if (!rect) continue;
+    // Skip combining marks that map to same key coordinate as previous point
+    if (pts.length > 0 && pts[pts.length - 1].x === rect.cx && pts[pts.length - 1].y === rect.cy) continue;
     pts.push({ x: rect.cx, y: rect.cy });
   }
   if (pts.length === 0) return null;
@@ -56,27 +68,35 @@ function buildIdealPath(word: string, keyMap: Map<string, KeyRect>): Point[] | n
 
 /**
  * Matches a pointer glide path against dictionary + personal words
- * using endpoint affinity, normalized polyline distance, and key subsequence overlap.
+ * supporting both English and Nuer (Unicode letters + combining marks).
  */
 export function matchGlideWords(
   rawPoints: Point[],
   keyRects: KeyRect[],
   extraWords: string[] = [],
-  limit = 3
+  limit = 3,
+  layoutId: LayoutId = 'nuer'
 ): string[] {
   if (rawPoints.length < 3 || keyRects.length === 0) return [];
 
+  const isNuer = layoutId === 'nuer';
+  const activeDict = isNuer ? NUER_DICTIONARY_WORDS : DICTIONARY_WORDS;
+  const activeRank = isNuer ? NUER_WORD_RANK : WORD_RANK;
+
   const keyMap = new Map<string, KeyRect>();
+  const baseKeyMap = new Map<string, KeyRect>();
   for (const r of keyRects) {
-    if (r.key.length === 1 && /[a-z]/i.test(r.key)) {
-      keyMap.set(r.key.toLowerCase(), r);
+    if (isLetterGlyph(r.key)) {
+      const k = r.key.toLowerCase();
+      keyMap.set(k, r);
+      const base = stripCombining(k);
+      if (!baseKeyMap.has(base)) baseKeyMap.set(base, r);
     }
   }
 
   const start = rawPoints[0];
   const end = rawPoints[rawPoints.length - 1];
 
-  // Collect keys crossed in sequence (deduplicated consecutive)
   const visited: string[] = [];
   for (const pt of rawPoints) {
     let bestKey: string | null = null;
@@ -85,7 +105,7 @@ export function matchGlideWords(
       const d = dist(pt, { x: rect.cx, y: rect.cy });
       if (d < bestD && d < Math.max(rect.w, rect.h) * 0.95) {
         bestD = d;
-        bestKey = k;
+        bestKey = stripCombining(k);
       }
     }
     if (bestKey && visited[visited.length - 1] !== bestKey) {
@@ -100,7 +120,7 @@ export function matchGlideWords(
   const avgKeyW = keyRects.reduce((sum, k) => sum + k.w, 0) / keyRects.length;
   const endpointRadius = avgKeyW * 1.45;
 
-  for (const [k, rect] of keyMap) {
+  for (const [k, rect] of baseKeyMap) {
     if (dist(start, { x: rect.cx, y: rect.cy }) <= endpointRadius) {
       startCandidates.add(k);
     }
@@ -113,24 +133,26 @@ export function matchGlideWords(
 
   const userNorm = normalizePath(rawPoints, 24);
   const visitedSet = new Set(visited);
-  const pool = extraWords.length > 0
-    ? Array.from(new Set([...extraWords.map((w) => w.toLowerCase()), ...DICTIONARY_WORDS]))
-    : DICTIONARY_WORDS;
+  const pool =
+    extraWords.length > 0
+      ? Array.from(new Set([...extraWords.map((w) => w.toLowerCase()), ...activeDict]))
+      : activeDict;
 
   const scored: { word: string; score: number }[] = [];
 
   for (const word of pool) {
-    if (word.length < 2 || word.length > 16) continue;
-    const first = word[0];
-    const last = word[word.length - 1];
+    const baseWord = stripCombining(word);
+    if (baseWord.length < 2 || baseWord.length > 16) continue;
+    const baseChars = Array.from(baseWord);
+    const first = baseChars[0];
+    const last = baseChars[baseChars.length - 1];
     if (!startCandidates.has(first) || !endCandidates.has(last)) continue;
-    if (!/^[a-z]+$/.test(word)) continue;
 
-    // Quick length sanity check
-    const uniqueRatio = Array.from(new Set(word.split(''))).filter((c) => visitedSet.has(c)).length / new Set(word.split('')).size;
-    if (uniqueRatio < 0.45) continue;
+    const uniqueChars = new Set(baseChars);
+    const overlapCount = Array.from(uniqueChars).filter((c) => visitedSet.has(c)).length;
+    if (overlapCount / uniqueChars.size < 0.45) continue;
 
-    const ideal = buildIdealPath(word, keyMap);
+    const ideal = buildIdealPath(word, keyMap, baseKeyMap);
     if (!ideal) continue;
 
     let shapeDist = 0;
@@ -139,21 +161,21 @@ export function matchGlideWords(
     }
     shapeDist /= 24;
 
-    const startRect = keyMap.get(first)!;
-    const endRect = keyMap.get(last)!;
+    const startRect = baseKeyMap.get(first);
+    const endRect = baseKeyMap.get(last);
+    if (!startRect || !endRect) continue;
     const startErr = dist(start, { x: startRect.cx, y: startRect.cy });
     const endErr = dist(end, { x: endRect.cx, y: endRect.cy });
 
-    const rank = WORD_RANK.get(word) ?? 900;
+    const rank = activeRank.get(word) ?? 900;
     const freqBonus = Math.min(rank, 1500) * 0.011;
 
-    // Subsequence bonus
     let subIdx = 0;
     for (const ch of visited) {
-      if (ch === word[subIdx]) subIdx++;
-      if (subIdx === word.length) break;
+      if (ch === baseChars[subIdx]) subIdx++;
+      if (subIdx === baseChars.length) break;
     }
-    const subMissPenalty = (word.length - subIdx) * (avgKeyW * 0.14);
+    const subMissPenalty = (baseChars.length - subIdx) * (avgKeyW * 0.14);
 
     const score = shapeDist + startErr * 0.55 + endErr * 0.55 + freqBonus + subMissPenalty;
     scored.push({ word, score });
